@@ -34,6 +34,13 @@ summarizeRouter.post("/", async (req, res) => {
     return;
   }
 
+  const prodItems = Array.isArray(items)
+    ? items.filter(
+        (i): i is Record<string, unknown> =>
+          typeof i === "object" && i !== null && (i as { production?: unknown }).production === true,
+      )
+    : [];
+
   // Look for skill files relative to the frontend project
   const skillPath = join(
     process.cwd(),
@@ -66,7 +73,7 @@ summarizeRouter.post("/", async (req, res) => {
       messages: [
         {
           role: "user",
-          content: JSON.stringify(items, null, 2),
+          content: JSON.stringify(prodItems, null, 2),
         },
       ],
     });

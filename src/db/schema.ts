@@ -12,6 +12,7 @@ export const feedback = pgTable("feedback", {
   createdAt: varchar("created_at"),
   url: varchar("url"),
   email: varchar("email"),
+  isPositive: boolean("is_positive").notNull().default(false),
 });
 
 export type Feedback = typeof feedback.$inferSelect;
