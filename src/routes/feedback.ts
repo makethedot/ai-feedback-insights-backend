@@ -2,7 +2,12 @@ import { Router } from "express";
 import type { PostgresJsDatabase } from "drizzle-orm/postgres-js";
 import { eq, inArray, count } from "drizzle-orm";
 import { db, getMtdDb } from "../db/connection.js";
-import { feedback, sketchGenerationTask, recolorTask } from "../db/schema.js";
+import {
+  feedback,
+  sketchGenerationTask,
+  recolorTask,
+  quickEditTask,
+} from "../db/schema.js";
 import * as mtdSchema from "../db/mtd-schema.js";
 import {
   version,
@@ -59,9 +64,21 @@ type RecoloredRelated = {
   labels: string[] | null;
 };
 
+type QuickEditRelated = {
+  inputUrl: string | null;
+  outputUrl: string | null;
+  prompt: string | null;
+  model: string | null;
+  referenceUrls: string[] | null;
+};
+
 type RelatedImages = Record<
   string,
-  RenderRelated | TryOnRelated | SketchRelated | RecoloredRelated
+  | RenderRelated
+  | TryOnRelated
+  | SketchRelated
+  | RecoloredRelated
+  | QuickEditRelated
 >;
 
 function prefixApiUrl(raw: unknown, production: boolean): string | null {
@@ -133,6 +150,39 @@ async function fetchRecoloredRelated(
       outputUrl: t.outputUrl ?? null,
       colors: t.colors ?? null,
       labels: t.labels ?? null,
+    };
+  }
+  return result;
+}
+
+async function fetchQuickEditRelated(
+  items: { id: string; production: boolean; taskId: string | null }[],
+): Promise<Record<string, QuickEditRelated>> {
+  const taskIds = [
+    ...new Set(items.map((i) => i.taskId).filter(Boolean)),
+  ] as string[];
+  if (taskIds.length === 0) return {};
+
+  const tasks = await db
+    .select()
+    .from(quickEditTask)
+    .where(inArray(quickEditTask.taskId, taskIds));
+
+  const taskMap = new Map(tasks.map((t) => [t.taskId, t]));
+
+  const result: Record<string, QuickEditRelated> = {};
+  for (const item of items) {
+    if (!item.taskId) continue;
+    const t = taskMap.get(item.taskId);
+    if (!t) continue;
+    result[item.id] = {
+      inputUrl: prefixApiUrl(t.inputImageUrl, item.production),
+      outputUrl: prefixApiUrl(t.outputImageUrl, item.production),
+      prompt: t.prompt,
+      model: t.model,
+      referenceUrls: t.referenceImageUrls
+        ? t.referenceImageUrls.map((u) => prefixApiUrl(u, item.production) ?? u)
+        : null,
     };
   }
   return result;
@@ -271,6 +321,10 @@ async function fetchRelatedForItems(
 
   if (feedbackType === "recolored") {
     return fetchRecoloredRelated(items);
+  }
+
+  if (feedbackType === "quickedit") {
+    return fetchQuickEditRelated(items);
   }
 
   const prodItems = items.filter((i) => i.production);

@@ -34,3 +34,14 @@ export const recolorTask = pgTable("recolor_tasks", {
   colors: jsonb("colors").$type<string[]>(),
   labels: jsonb("labels").$type<string[]>(),
 });
+
+export const quickEditTask = pgTable("quick_edit_tasks", {
+  taskId: varchar("task_id").primaryKey(),
+  inputImageUrl: varchar("input_image_url"),
+  outputImageUrl: varchar("output_image_url"),
+  prompt: text("prompt"),
+  model: varchar("model"),
+  status: varchar("status"),
+  referenceImageUrls: jsonb("reference_image_urls").$type<string[]>(),
+  sourceVersionId: varchar("source_version_id"),
+});

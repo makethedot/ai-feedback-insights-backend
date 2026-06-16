@@ -9,6 +9,7 @@ const SKILL_TYPE_MAP: Record<string, string> = {
   sketch: "sketch",
   tryonimage: "tryonimage",
   recolored: "recolored",
+  quickedit: "quickedit",
 };
 
 export const summarizeRouter = Router();
