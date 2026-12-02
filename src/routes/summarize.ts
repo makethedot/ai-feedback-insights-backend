@@ -10,6 +10,7 @@ const SKILL_TYPE_MAP: Record<string, string> = {
   tryonimage: "tryonimage",
   recolored: "recolored",
   quickedit: "quickedit",
+  "agent-chat": "agent-chat",
 };
 
 export const summarizeRouter = Router();

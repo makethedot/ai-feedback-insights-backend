@@ -10,6 +10,11 @@ import {
 } from "../db/schema.js";
 import * as mtdSchema from "../db/mtd-schema.js";
 import {
+  fetchAgentChatSummaries,
+  fetchAgentChatTranscript,
+  type AgentChatSummary,
+} from "./agent-chat.js";
+import {
   version,
   style,
   tryOnImage,
@@ -79,6 +84,7 @@ type RelatedImages = Record<
   | SketchRelated
   | RecoloredRelated
   | QuickEditRelated
+  | AgentChatSummary
 >;
 
 function prefixApiUrl(raw: unknown, production: boolean): string | null {
@@ -307,14 +313,12 @@ async function fetchTryOnRelated(
 
 async function fetchRelatedForItems(
   feedbackType: string,
-  items: {
-    id: string;
-    production: boolean;
-    versionId: string | null;
-    tryonId: string | null;
-    taskId: string | null;
-  }[],
+  items: (typeof feedback.$inferSelect)[],
 ): Promise<RelatedImages> {
+  if (feedbackType === "agent-chat") {
+    return fetchAgentChatSummaries(items);
+  }
+
   if (feedbackType === "sketch") {
     return fetchSketchRelated(items);
   }
@@ -339,9 +343,12 @@ async function fetchRelatedForItems(
 
   if (!fetchFn) return {};
 
+  // An environment whose database isn't configured lists without related data.
+  const prodDb = getMtdDb(true);
+  const qaDb = getMtdDb(false);
   const [prodRelated, qaRelated] = await Promise.all([
-    prodItems.length > 0 ? fetchFn(getMtdDb(true), prodItems) : {},
-    qaItems.length > 0 ? fetchFn(getMtdDb(false), qaItems) : {},
+    prodDb && prodItems.length > 0 ? fetchFn(prodDb, prodItems) : {},
+    qaDb && qaItems.length > 0 ? fetchFn(qaDb, qaItems) : {},
   ]);
 
   return { ...prodRelated, ...qaRelated };
@@ -401,10 +408,37 @@ feedbackRouter.get("/", async (req, res) => {
       selectedType: feedbackType,
       relatedImages,
       hostedUrl: process.env.HOSTED_URL ?? "",
+      // QA and prod trace to separate Langfuse projects.
+      langfuseProjectUrls: {
+        qa: process.env.LANGFUSE_QA_PROJECT_URL ?? "",
+        prod: process.env.LANGFUSE_PROD_PROJECT_URL ?? "",
+      },
     });
   } catch (err) {
     const message = err instanceof Error ? err.message : "Unknown error";
     console.error("Feedback query error:", err);
+    res.status(500).json({ error: message });
+  }
+});
+
+// One agent-chat feedback row's conversation, with the reply it is about and
+// the images every background tool made (MTD-1960).
+feedbackRouter.get("/:id/agent-chat", async (req, res) => {
+  try {
+    const rows = await db
+      .select()
+      .from(feedback)
+      .where(eq(feedback.id, req.params.id))
+      .limit(1);
+    const item = rows[0];
+    if (!item || item.type !== "agent-chat") {
+      res.status(404).json({ error: "Agent chat feedback not found" });
+      return;
+    }
+    res.json(await fetchAgentChatTranscript(item));
+  } catch (err) {
+    const message = err instanceof Error ? err.message : "Unknown error";
+    console.error("Agent chat transcript error:", err);
     res.status(500).json({ error: message });
   }
 });
