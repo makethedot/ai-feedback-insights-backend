@@ -14,7 +14,7 @@
 // task's row in this database, so every taskId in a tool call is looked up.
 
 import { asc, eq, inArray } from "drizzle-orm";
-import { db, getMtdDb } from "../db/connection.js";
+import { db, getMtdDb, type MtdDb } from "../db/connection.js";
 import {
   imageGenerationTask,
   knitPatternTask,
@@ -215,6 +215,45 @@ type Loaded = {
   rows: MessageRow[];
 };
 
+// Postgres "undefined_column"; postgres-js puts it on the error, drizzle may
+// wrap that error as `cause`.
+function isUndefinedColumn(err: unknown): boolean {
+  const e = err as { code?: unknown; cause?: { code?: unknown } } | null;
+  return e?.code === "42703" || e?.cause?.code === "42703";
+}
+
+// A conversation's messages. "AgentMessage"."clientMessageID" arrives with a
+// migration (agent_message_client_id) that an environment may not have yet:
+// without it the rows load with no client id, so the reply falls back to
+// matching by its own id instead of the whole lookup failing.
+async function selectMessages(
+  mtdDb: MtdDb,
+  conversationIds: string[],
+): Promise<MessageRow[]> {
+  try {
+    return await mtdDb
+      .select()
+      .from(agentMessage)
+      .where(inArray(agentMessage.conversationID, conversationIds))
+      .orderBy(asc(agentMessage.createdAt));
+  } catch (err) {
+    if (!isUndefinedColumn(err)) throw err;
+    const rows = await mtdDb
+      .select({
+        id: agentMessage.id,
+        conversationID: agentMessage.conversationID,
+        role: agentMessage.role,
+        parts: agentMessage.parts,
+        metadata: agentMessage.metadata,
+        createdAt: agentMessage.createdAt,
+      })
+      .from(agentMessage)
+      .where(inArray(agentMessage.conversationID, conversationIds))
+      .orderBy(asc(agentMessage.createdAt));
+    return rows.map((row) => ({ ...row, clientMessageID: null }));
+  }
+}
+
 async function loadConversations(
   production: boolean,
   conversationIds: string[],
@@ -227,11 +266,7 @@ async function loadConversations(
       .select()
       .from(agentConversation)
       .where(inArray(agentConversation.id, conversationIds)),
-    mtdDb
-      .select()
-      .from(agentMessage)
-      .where(inArray(agentMessage.conversationID, conversationIds))
-      .orderBy(asc(agentMessage.createdAt)),
+    selectMessages(mtdDb, conversationIds),
   ]);
   for (const conversation of conversations) {
     result.set(conversation.id, {
