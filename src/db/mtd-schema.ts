@@ -1,4 +1,40 @@
-import { pgTable, varchar } from "drizzle-orm/pg-core";
+import {
+  pgTable,
+  varchar,
+  jsonb,
+  boolean,
+  timestamp,
+} from "drizzle-orm/pg-core";
+
+// Agent chat (MTD-1960).
+export const agentConversation = pgTable("AgentConversation", {
+  id: varchar("id").primaryKey(),
+  title: varchar("title"),
+  userID: varchar("userID"),
+  boardID: varchar("boardID"),
+  deleted: boolean("deleted"),
+  createdAt: timestamp("createdAt", { mode: "string" }),
+});
+
+export const agentMessage = pgTable("AgentMessage", {
+  id: varchar("id").primaryKey(),
+  conversationID: varchar("conversationID"),
+  role: varchar("role"),
+  parts: jsonb("parts"),
+  metadata: jsonb("metadata"),
+  clientMessageID: varchar("clientMessageID"),
+  createdAt: timestamp("createdAt", { mode: "string" }),
+});
+
+export const user = pgTable("User", {
+  id: varchar("id").primaryKey(),
+  email: varchar("email"),
+});
+
+export const board = pgTable("Board", {
+  id: varchar("id").primaryKey(),
+  name: varchar("name"),
+});
 
 export const version = pgTable("Version", {
   id: varchar("id").primaryKey(),
